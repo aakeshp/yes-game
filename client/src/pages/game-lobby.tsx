@@ -160,19 +160,42 @@ export default function GameLobby() {
     }
   }, [location]);
 
-  const { data: game, isLoading: gameLoading } = useQuery<Game>({
+  // A request can fail briefly (e.g. the server or database waking up just after sign-in). These lookups
+  // used to give up after one failure and leave the lobby blank with no way to recover, so retry a few
+  // times, except for "not found", which retrying won't fix.
+  const retryUnlessNotFound = (failureCount: number, error: Error) =>
+    !error.message.startsWith("404") && failureCount < 3;
+
+  const {
+    data: game,
+    isLoading: gameLoading,
+    error: gameError,
+    refetch: refetchGame,
+    isFetching: gameFetching,
+  } = useQuery<Game>({
     queryKey: ["/api/games/code", gameCode],
     enabled: !!gameCode && hasJoinedGame,
+    retry: retryUnlessNotFound,
+    refetchOnWindowFocus: true,
   });
+  const gameNotFound = !!gameError && gameError.message.startsWith("404");
 
   const { data: sessions, isLoading: sessionsLoading } = useQuery<Session[]>({
     queryKey: ["/api/games", currentGameId, "sessions"],
     enabled: !!currentGameId,
+    retry: retryUnlessNotFound,
+    // The server announces when a question starts, but if that message is missed (e.g. the connection
+    // dropped) a lobby opened early would show "Coming Soon" forever. While a question is still waiting
+    // to start, check again every 15 seconds, and whenever the player comes back to the tab.
+    refetchInterval: (query) =>
+      query.state.data?.some((s) => s.status === "draft") ? 15000 : false,
+    refetchOnWindowFocus: true,
   });
 
   const { data: leaderboardData, isLoading: leaderboardLoading } = useQuery<{ leaderboard: LeaderboardEntry[] }>({
     queryKey: ["/api/games", currentGameId, "leaderboard"],
     enabled: !!currentGameId,
+    retry: retryUnlessNotFound,
   });
 
   useEffect(() => {
@@ -208,12 +231,22 @@ export default function GameLobby() {
       queryClient.invalidateQueries({ queryKey: ["/api/games", currentGameId, "leaderboard"] });
     };
 
+    // A question in this game was added, started or finished: refresh the list so "Join Live" appears straight away
+    const handleSessionsChanged = (data: any) => {
+      if (data?.gameId !== currentGameId) return;
+      queryClient.invalidateQueries({ queryKey: ["/api/games", currentGameId, "sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/games", currentGameId, "leaderboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/player/recent-games"] });
+    };
+
     socket.on('session:results', handleSessionResults);
     socket.on('leaderboard:updated', handleLeaderboardUpdated);
+    socket.on('game:sessions_changed', handleSessionsChanged);
 
     return () => {
       socket.off('session:results', handleSessionResults);
       socket.off('leaderboard:updated', handleLeaderboardUpdated);
+      socket.off('game:sessions_changed', handleSessionsChanged);
     };
   }, [currentGameId, socket]);
 
@@ -572,6 +605,39 @@ export default function GameLobby() {
               </div>
             </div>
             
+            {/* The game couldn't be loaded: say so and offer a way out, instead of leaving the lobby blank */}
+            {hasJoinedGame && !game && gameError && (
+              <div
+                role="alert"
+                className="mt-6 p-4 bg-destructive/10 border border-destructive/30 rounded-lg"
+                data-testid="text-game-load-error"
+              >
+                <p className="font-semibold text-foreground">
+                  {gameNotFound ? `We couldn't find a game with code ${gameCode}` : "We couldn't load this game"}
+                </p>
+                <p className="text-sm text-foreground mt-1">
+                  {gameNotFound
+                    ? "Check the code with your game host and enter it again."
+                    : "This is usually a brief connection problem. Try again in a moment."}
+                </p>
+                <div className="flex flex-wrap gap-3 mt-3">
+                  {!gameNotFound && (
+                    <Button
+                      size="sm"
+                      onClick={() => refetchGame()}
+                      disabled={gameFetching}
+                      data-testid="button-retry-game"
+                    >
+                      {gameFetching ? "Trying again..." : "Try again"}
+                    </Button>
+                  )}
+                  <Button variant="outline" size="sm" onClick={handleLeaveGame} data-testid="button-enter-different-code">
+                    Enter a different code
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {/* Game Info */}
             {game && hasJoinedGame && (
               <div className="mt-6 p-4 bg-primary/10 border border-primary/20 rounded-lg">

@@ -268,6 +268,7 @@ export class MemStorage implements IStorage {
 
     const results: SessionResults = {
       sessionId,
+      gameId: session.gameId,
       question: session.question,
       yesCount,
       noCount,
