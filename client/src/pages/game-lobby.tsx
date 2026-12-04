@@ -168,6 +168,12 @@ export default function GameLobby() {
   const { data: sessions, isLoading: sessionsLoading } = useQuery<Session[]>({
     queryKey: ["/api/games", currentGameId, "sessions"],
     enabled: !!currentGameId,
+    // The server announces when a question starts, but if that message is missed (e.g. the connection
+    // dropped) a lobby opened early would show "Coming Soon" forever. While a question is still waiting
+    // to start, check again every 15 seconds, and whenever the player comes back to the tab.
+    refetchInterval: (query) =>
+      query.state.data?.some((s) => s.status === "draft") ? 15000 : false,
+    refetchOnWindowFocus: true,
   });
 
   const { data: leaderboardData, isLoading: leaderboardLoading } = useQuery<{ leaderboard: LeaderboardEntry[] }>({
@@ -208,12 +214,22 @@ export default function GameLobby() {
       queryClient.invalidateQueries({ queryKey: ["/api/games", currentGameId, "leaderboard"] });
     };
 
+    // A question in this game was added, started or finished: refresh the list so "Join Live" appears straight away
+    const handleSessionsChanged = (data: any) => {
+      if (data?.gameId !== currentGameId) return;
+      queryClient.invalidateQueries({ queryKey: ["/api/games", currentGameId, "sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/games", currentGameId, "leaderboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/player/recent-games"] });
+    };
+
     socket.on('session:results', handleSessionResults);
     socket.on('leaderboard:updated', handleLeaderboardUpdated);
+    socket.on('game:sessions_changed', handleSessionsChanged);
 
     return () => {
       socket.off('session:results', handleSessionResults);
       socket.off('leaderboard:updated', handleLeaderboardUpdated);
+      socket.off('game:sessions_changed', handleSessionsChanged);
     };
   }, [currentGameId, socket]);
 
