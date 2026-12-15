@@ -11,6 +11,7 @@ import { apiRequest, queryClient, getQueryFn } from "@/lib/queryClient";
 import { useWebSocket } from "@/hooks/use-websocket";
 import { usePlayerAuth } from "@/hooks/use-player-auth";
 import PreviousGames from "@/components/PreviousGames";
+import { normalizeGameCode } from "@shared/game-code";
 import { ChevronDown, ChevronUp, LogOut, Pencil, Check, X } from "lucide-react";
 
 interface Session {
@@ -111,7 +112,16 @@ export default function GameLobby() {
   // Load saved data from localStorage
   useEffect(() => {
     const savedName = localStorage.getItem("playerName");
-    const savedGameCode = localStorage.getItem("currentGameCode");
+    const storedGameCode = localStorage.getItem("currentGameCode");
+    // Older versions saved the code exactly as entered, so repair any stray spaces or hidden characters
+    const savedGameCode = normalizeGameCode(storedGameCode ?? "");
+    if (storedGameCode !== null && storedGameCode !== savedGameCode) {
+      if (savedGameCode) {
+        localStorage.setItem("currentGameCode", savedGameCode);
+      } else {
+        localStorage.removeItem("currentGameCode");
+      }
+    }
     
     if (savedName) {
       setPlayerName(savedName);
@@ -155,7 +165,13 @@ export default function GameLobby() {
   useEffect(() => {
     const match = location.match(/\/play\/(.+)/);
     if (match) {
-      setGameCode(match[1]);
+      let linkCode = match[1];
+      try {
+        linkCode = decodeURIComponent(linkCode);
+      } catch {
+        // Not valid URL encoding: use it as it is
+      }
+      setGameCode(normalizeGameCode(linkCode));
       setHasJoinedGame(true);
     }
   }, [location]);
@@ -582,7 +598,7 @@ export default function GameLobby() {
                     placeholder="Enter 6-digit code"
                     value={gameCode}
                     onChange={(e) => {
-                      const newCode = e.target.value.toUpperCase();
+                      const newCode = normalizeGameCode(e.target.value);
                       setGameCode(newCode);
                       const savedGameCode = localStorage.getItem("currentGameCode");
                       setIsGameCodeChanged(hasJoinedGame && newCode !== savedGameCode);

@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { storage } from "./storage";
 import { insertGameSchema, insertSessionSchema, insertParticipantSchema, insertSubmissionSchema, insertGameAdminSchema, type PlayerUser } from "@shared/schema";
+import { normalizeGameCode } from "@shared/game-code";
 import { z } from "zod";
 import passport from "passport";
 
@@ -541,7 +542,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const participant = await storage.getParticipant(item.participantId);
         if (!participant) continue;
         // Verify participant belongs to the game identified by this code
-        const game = await storage.getGameByCode(item.gameCode);
+        const game = await storage.getGameByCode(normalizeGameCode(String(item.gameCode)));
         if (!game || participant.gameId !== game.id) continue;
         // Only link unclaimed participants
         if (participant.playerUserId !== null) continue;
@@ -1189,7 +1190,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get('/api/games/code/:code', async (req, res) => {
     try {
-      const game = await storage.getGameByCode(req.params.code);
+      const game = await storage.getGameByCode(normalizeGameCode(req.params.code));
       if (!game) {
         res.status(404).json({ error: 'Game not found' });
         return;
