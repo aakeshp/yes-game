@@ -305,6 +305,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   }
 
+  // Lobby pages aren't in any question's room, so tell every connected client when a game's questions
+  // change (added, started, finished). Without this a lobby opened before the admin pressed Start kept
+  // showing the question as "Coming Soon" until the player reloaded, and they missed it.
+  function broadcastSessionsChanged(gameId: string) {
+    broadcastToAll({ type: 'game:sessions_changed', payload: { gameId } });
+  }
+
   function broadcastToSession(sessionId: string, message: any, excludeAdmin = false) {
     const room = sessionRooms.get(sessionId);
     if (!room) return;
@@ -357,6 +364,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         type: 'session:results',
         payload: results
       });
+      broadcastSessionsChanged(session.gameId);
 
       sessionTimers.delete(sessionId);
     } catch (error) {
@@ -1205,6 +1213,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         gameId: req.params.gameId
       });
       const session = await storage.createSession(sessionData);
+      broadcastSessionsChanged(session.gameId);
       res.json({ sessionId: session.id });
     } catch (error) {
       res.status(400).json({ error: 'Invalid session data' });
@@ -1235,7 +1244,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         res.status(404).json({ error: 'Session not found' });
         return;
       }
-      
+      broadcastSessionsChanged(updatedSession.gameId);
+
       res.json(updatedSession);
     } catch (error) {
       res.status(400).json({ error: 'Invalid session data' });
@@ -1326,6 +1336,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             timeRemaining: session.timerSeconds
           }
         });
+        broadcastSessionsChanged(updatedSession.gameId);
 
         res.json({ startedAt, endsAt });
       } else {

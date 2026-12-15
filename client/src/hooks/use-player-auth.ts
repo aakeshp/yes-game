@@ -7,6 +7,8 @@ export interface PlayerUser {
   email: string;
   displayName: string;
   createdAt: string;
+  // Set by /api/player/me when this player is also a full or game admin
+  isAdmin?: boolean;
 }
 
 export function usePlayerAuth() {

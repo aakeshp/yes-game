@@ -16,9 +16,11 @@ export class GameSocket {
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       const wsUrl = `${protocol}//${window.location.host}/game-ws`;
       
-      this.ws = new WebSocket(wsUrl);
+      const ws = new WebSocket(wsUrl);
+      this.ws = ws;
 
       this.ws.onopen = () => {
+        if (this.ws !== ws) return;
         console.log('WebSocket connected');
         this.isConnected = true;
         this.isConnecting = false;
@@ -37,13 +39,18 @@ export class GameSocket {
         }
       };
 
+      // Moving from the lobby to a question closes the lobby's socket and opens a new one. The old socket's
+      // close event can arrive after the new one has opened; it must not mark the new one as disconnected,
+      // or the join and answers sent on it are silently dropped.
       this.ws.onclose = () => {
+        if (this.ws !== ws) return;
         console.log('WebSocket disconnected');
         this.isConnected = false;
         this.isConnecting = false;
       };
 
       this.ws.onerror = (error) => {
+        if (this.ws !== ws) return;
         console.error('WebSocket error:', error);
         console.error('WebSocket URL was:', wsUrl);
         this.isConnected = false;
